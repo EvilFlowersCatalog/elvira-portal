@@ -10,7 +10,8 @@ import PDFButton from "./PDFButtons";
 import { ActionButtonStyle } from "../items/entry/details/DetailActions";
 import { IEntryDetail } from "../../utils/interfaces/entry";
 import { IEntryAcquisition } from "../../utils/interfaces/acquisition";
-import { ILicense, LICENSE_STATE } from "../../utils/interfaces/license";
+import { format } from "date-fns";
+import { ILicense, LICENSE_STATE, renewalEmbargoUntil } from "../../utils/interfaces/license";
 import useDownloadLicense from "../../hooks/api/licenses/useDownloadLicense";
 import { toast } from "react-toastify";
 import ExtendLoanModal from "../modals/ExtendLoanModal";
@@ -80,6 +81,8 @@ export default function AcquisitionsButton({
     (!activeLicense?.expires_at || new Date(activeLicense.expires_at) > new Date());
 
   if (isActiveLoan && activeLicense) {
+    const embargoUntil = renewalEmbargoUntil(activeLicense);
+    const extendBlocked = activeLicense.renewals_remaining === 0 || embargoUntil !== null;
     return (
       <>
         <div className="flex flex-col gap-2 w-full">
@@ -105,7 +108,13 @@ export default function AcquisitionsButton({
           </button>
           <div className="flex gap-2">
             <button
-              className={`${ActionButtonStyle} flex-1 cursor-pointer`}
+              className={`${ActionButtonStyle} flex-1 ${extendBlocked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+              disabled={extendBlocked}
+              title={
+                embargoUntil
+                  ? t('license.loansPage.modals.embargoNotice', { date: format(embargoUntil, 'd.M.yyyy HH:mm') })
+                  : undefined
+              }
               onClick={() => setShowExtend(true)}
             >
               <LuRepeat2 size={20} className="flex-shrink-0" />
@@ -114,6 +123,7 @@ export default function AcquisitionsButton({
             <button
               className={`${ActionButtonStyle} flex-1 cursor-pointer`}
               onClick={() => setShowReturn(true)}
+              data-faro-user-action-name="Return Button"
             >
               <MdOutlineKeyboardReturn size={20} className="flex-shrink-0" />
               {t('entry.detail.return')}
@@ -165,6 +175,7 @@ export default function AcquisitionsButton({
           <button
             type="button"
             aria-label={t("entry.detail.reserve", { defaultValue: "Reserve" })}
+            data-faro-user-action-name="Reserve Button"
             className={`${ActionButtonStyle} w-full cursor-pointer`}
             onClick={() => setShowReserve(true)}
           >
@@ -184,7 +195,12 @@ export default function AcquisitionsButton({
     }
 
     return (
-      <button type="button" className={`${ActionButtonStyle} w-full cursor-pointer`} onClick={openBorrowModal}>
+      <button
+        type="button"
+        data-faro-user-action-name="Borrow Button"
+        className={`${ActionButtonStyle} w-full cursor-pointer`}
+        onClick={openBorrowModal}
+      >
         <BiCalendar size={24} className="flex-shrink-0" />
         {t("entry.detail.borrow")}
       </button>
@@ -193,7 +209,7 @@ export default function AcquisitionsButton({
 
   if (hasAcquisitions) {
     return (
-      <PDFButton acquisition={acquisitions[0]} index={0} entryId={entry.id} catalogId={entry.catalog_id}>
+      <PDFButton acquisition={acquisitions[0]} entryId={entry.id} catalogId={entry.catalog_id}>
         <div className={ActionButtonStyle}>
           <BiBookOpen size={24} />
           {t("entry.detail.read")}

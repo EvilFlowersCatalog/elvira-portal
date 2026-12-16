@@ -5,12 +5,12 @@ import { RiCloseLine } from 'react-icons/ri';
 import { FiCheckCircle } from 'react-icons/fi';
 import { format, parseISO, addDays, differenceInDays } from 'date-fns';
 import { toast } from 'react-toastify';
-import { ILicense } from '../../utils/interfaces/license';
-import { problemDetailMessage } from '../../utils/problemDetail';
+import { ILicense, renewalEmbargoUntil } from '../../utils/interfaces/license';
+import { licenseErrorMessage } from '../../utils/problemDetail';
 import useRenewLicense from '../../hooks/api/licenses/useRenewLicense';
-import useAuthContext from '../../hooks/contexts/useAuthContext';
 import useFocusTrap from '../../hooks/useFocusTrap';
-import { withAccessToken } from '../../utils/func/functions';
+import Thumbnail from '../items/entry/Thumbnail';
+import useEscapeLayer from '../../hooks/useEscapeLayer';
 
 const M = 'license.loansPage.modals';
 
@@ -26,17 +26,11 @@ export default function ExtendLoanModal({ license, onClose, onSuccess }: Props) 
   const [success, setSuccess] = useState(false);
   const renewLicense = useRenewLicense();
   const queryClient = useQueryClient();
-  const { auth } = useAuthContext();
   const { t } = useTranslation();
   const dialogRef = useFocusTrap(true);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Escape closes this dialog only, not the ones below it.
+  useEscapeLayer(onClose);
 
   const expiresAt = parseISO(license.expires_at);
   const daysLeft = differenceInDays(expiresAt, new Date());
@@ -51,10 +45,13 @@ export default function ExtendLoanModal({ license, onClose, onSuccess }: Props) 
   const renewUpperBound = policy ? addDays(new Date(), policy.max_renew_days) : null;
   const exceedsBound = (d: Date) => (renewUpperBound ? d > renewUpperBound : false);
 
-  // A loan is under embargo until embargo_days after acquisition.
-  const embargoUntil = policy ? addDays(parseISO(license.created_at), policy.embargo_days) : null;
-  const underEmbargo = embargoUntil ? embargoUntil > new Date() : false;
+  // The server computes the embargo (half the loan, capped by embargo_days).
+  const embargoUntil = renewalEmbargoUntil(license);
+  const underEmbargo = embargoUntil !== null;
   const capReached = license.renewals_remaining === 0;
+  // Every refusal the policy box already explains — don't let the user fire a
+  // request we know the server will 403.
+  const cannotRenew = underEmbargo || capReached || exceedsBound(newExpiry);
 
   const handleExtend = async () => {
     setLoading(true);
@@ -64,9 +61,9 @@ export default function ExtendLoanModal({ license, onClose, onSuccess }: Props) 
       queryClient.invalidateQueries({ queryKey: ['licenses'] });
       onSuccess();
     } catch (e) {
-      // Surface the API's RFC 7807 `detail` — it explains *why* (embargo, queue,
-      // window, cap). A generic retry message hides a policy refusal as an error.
-      toast.error(problemDetailMessage(e, t(`${M}.extendFailed`, { defaultValue: 'Extension failed. Please try again.' })));
+      // Explain *why* (embargo, queue, window, cap), translated by the refusal's
+      // `code`. A generic retry message hides a policy refusal as an error.
+      toast.error(licenseErrorMessage(e, t, t(`${M}.extendFailed`, { defaultValue: 'Extension failed. Please try again.' })));
     } finally {
       setLoading(false);
     }
@@ -98,15 +95,11 @@ export default function ExtendLoanModal({ license, onClose, onSuccess }: Props) 
             </h2>
             <FiCheckCircle size={66} className="text-[#008B19] my-2" />
             <div className="w-full bg-lightGray dark:bg-zinc-700 rounded-xl p-4 flex gap-3 items-center">
-              {license.entry?.thumbnail ? (
-                <img
-                  src={withAccessToken(license.entry.thumbnail, auth?.token) ?? undefined}
-                  alt={license.entry.title}
-                  className="w-[55px] h-[78px] rounded-[5px] object-cover shrink-0"
-                />
-              ) : (
-                <div className="w-[55px] h-[78px] rounded-[5px] bg-gray-300 shrink-0" />
-              )}
+              <Thumbnail
+                thumbnail={license.entry?.thumbnail}
+                alt={license.entry?.title ?? ''}
+                wrapperClassName="w-[55px] h-[78px] rounded-[5px] shrink-0"
+              />
               <div className="flex flex-col gap-2 min-w-0">
                 <p className="font-semibold text-sm text-secondary dark:text-secondaryLight truncate">
                   {license.entry?.title || t(`${M}.unknownTitle`, { defaultValue: 'Unknown title' })}
@@ -131,15 +124,11 @@ export default function ExtendLoanModal({ license, onClose, onSuccess }: Props) 
 
             {/* Book info card */}
             <div className="bg-lightGray dark:bg-zinc-700 rounded-xl p-4 flex gap-3 items-center mb-4">
-              {license.entry?.thumbnail ? (
-                <img
-                  src={withAccessToken(license.entry.thumbnail, auth?.token) ?? undefined}
-                  alt={license.entry.title}
-                  className="w-[55px] h-[78px] rounded-[5px] object-cover shrink-0"
-                />
-              ) : (
-                <div className="w-[55px] h-[78px] rounded-[5px] bg-gray-300 shrink-0" />
-              )}
+              <Thumbnail
+                thumbnail={license.entry?.thumbnail}
+                alt={license.entry?.title ?? ''}
+                wrapperClassName="w-[55px] h-[78px] rounded-[5px] shrink-0"
+              />
               <div className="flex flex-col gap-2 min-w-0 flex-1">
                 <p className="font-semibold text-sm text-secondary dark:text-secondaryLight truncate">
                   {license.entry?.title || t(`${M}.unknownTitle`, { defaultValue: 'Unknown title' })}
@@ -177,7 +166,7 @@ export default function ExtendLoanModal({ license, onClose, onSuccess }: Props) 
                         disabled
                           ? 'bg-gray-100 dark:bg-zinc-800 border-[#e5e5e5] dark:border-zinc-700 opacity-50 cursor-not-allowed'
                           : selected === opt.val
-                            ? 'bg-[#e6f3ff] border-[#0077cc]'
+                            ? 'bg-[#e6f3ff] border-[#0077cc] dark:bg-sky-900/40 dark:border-sky-400'
                             : 'bg-white dark:bg-zinc-700 border-[#e5e5e5] dark:border-zinc-600 hover:bg-gray-50 dark:hover:bg-zinc-600'
                       }`}
                       onClick={() => !disabled && setSelected(opt.val)}
@@ -207,14 +196,14 @@ export default function ExtendLoanModal({ license, onClose, onSuccess }: Props) 
                       embargoDays: policy.embargo_days,
                       maxRenewDays: policy.max_renew_days,
                       defaultValue:
-                        'A loan can be extended no sooner than {{embargoDays}} days after borrowing and by at most {{maxRenewDays}} days ahead. Extension is not possible when other users are waiting for the title.',
+                        'A loan can first be extended once half of it has passed (at most {{embargoDays}} days after it starts), and by at most {{maxRenewDays}} days ahead. Extension is not possible when other users are waiting for the title.',
                     })}
                     {policy.max_renewals !== null &&
                       t(`${M}.maxRenewals`, { max: policy.max_renewals, defaultValue: ' Maximum number of renewals: {{max}}.' })}
                   </p>
                   {underEmbargo && embargoUntil && (
                     <p className="text-[11px] text-[#9f6c00] dark:text-yellow-400 mt-1 font-semibold">
-                      {t(`${M}.embargoNotice`, { date: format(embargoUntil, 'd.M.yyyy'), defaultValue: 'This loan can be extended starting {{date}}.' })}
+                      {t(`${M}.embargoNotice`, { date: format(embargoUntil, 'd.M.yyyy HH:mm'), defaultValue: 'This loan can be extended starting {{date}}.' })}
                     </p>
                   )}
                   {capReached && (
@@ -234,8 +223,8 @@ export default function ExtendLoanModal({ license, onClose, onSuccess }: Props) 
                 {t(`${M}.cancel`, { defaultValue: 'Cancel' })}
               </button>
               <button
-                disabled={loading}
-                className="h-[35px] w-[170px] rounded-[7px] bg-primary text-onPrimary text-sm font-medium hover:bg-primaryDark transition-colors disabled:opacity-60 shadow"
+                disabled={loading || cannotRenew}
+                className="h-[35px] w-[170px] rounded-[7px] bg-primary text-onPrimary text-sm font-medium hover:bg-primaryDark transition-colors disabled:opacity-60 disabled:cursor-not-allowed shadow"
                 onClick={handleExtend}
               >
                 {loading

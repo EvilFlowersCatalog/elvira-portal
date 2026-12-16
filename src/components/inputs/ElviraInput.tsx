@@ -3,9 +3,9 @@ import {
   FocusEvent,
   forwardRef,
   InputHTMLAttributes,
+  useId,
   useState,
 } from 'react';
-import { uuid } from '../../utils/func/functions';
 import useAppContext from '../../hooks/contexts/useAppContext';
 import { twMerge } from 'tailwind-merge';
 import PopupInfo from '../common/PopupInfo';
@@ -37,7 +37,9 @@ interface CustomInputProps extends InputHTMLAttributes<HTMLInputElement> {
 // Custom input used in step forms in ADMIN
 const ElviraInput = forwardRef<HTMLInputElement, CustomInputProps>(
   ({ invalidMessage, paddingLeft, nativePlaceholder, label = 'animated', icon, tooltip, tooltipLabel, trailing, ...props }, ref) => {
-    const id = uuid();
+    // Stable across renders and needs no secure context (#62); a caller's own id wins.
+    const generatedId = useId();
+    const id = props.id ?? generatedId;
     const [isInvalid, setIsInvalid] = useState<boolean>(false);
     const [isFocused, setIsFocused] = useState<boolean>(false);
 
@@ -105,7 +107,9 @@ const ElviraInput = forwardRef<HTMLInputElement, CustomInputProps>(
               bg-white shadow-[0px_4px_12px_0px_#0000001A] dark:shadow-[0px_4px_12px_0px_#9999991A] dark:bg-strongDarkGray outline-none rounded-md`, className)}
             style={{ paddingLeft: `${resolvedPaddingLeft}px` }}
             required={required}
-            placeholder={nativePlaceholder ?? (!isAnimated ? placeholder : '')}
+            // Static labels ('false'/'icon') have no floating span to carry the
+            // required marker, so it goes on the placeholder itself.
+            placeholder={nativePlaceholder ?? (!isAnimated ? (required && placeholder ? `${placeholder} *` : placeholder) : '')}
             onChange={handleChange}
             onInvalid={handleInvalid}
             onFocus={handleFocus}

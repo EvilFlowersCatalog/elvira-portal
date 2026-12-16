@@ -15,8 +15,20 @@ import {
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { IContextProviderParams } from "../utils/interfaces/contexts";
 import i18next from "../utils/i18n/i18next";
+import { config } from "../lib/config";
+import { track } from "../lib/analytics";
 import useCookiesContext from "../hooks/contexts/useCookiesContext";
-import type { IChatContext } from "../utils/interfaces/assistant";
+import type {
+  IAssistantAccess,
+  IAssistantCitation,
+  IAssistantEvidence,
+  IAssistantFeedback,
+  IAssistantGuide,
+  IAssistantStudy,
+  IAssistantSuggestion,
+  IAssistantToolActivity,
+  IChatContext,
+} from "../utils/interfaces/assistant";
 
 /**
  * One message of the assistant chat, the same shape everywhere it is shown
@@ -35,9 +47,40 @@ export interface AiMessage {
   page?: number | null;
   /** Publications the assistant recommended with this answer. */
   entryIds?: string[];
+  /** `F#` labels the assistant showed as a figure gallery (`figures` frame / `displayed_figures`). */
+  figureLabels?: string[];
   /** Viewer pages the answer was drawn from. */
   pagesRead?: number[];
+  /** Publications the turn could not read in full, with how to unlock them (`access` frame). Live only. */
+  access?: IAssistantAccess[];
+  /** Evidence labels the answer cites (`[E3]`), resolved to publication and page. */
+  citations?: IAssistantCitation[];
+  /** AI highlight layers (agent annotations) the assistant created with this answer. */
+  annotationIds?: string[];
+  /** What the turn gathered before the first token (IP-030 §1). Live only — never stored. */
+  evidence?: IAssistantEvidence;
+  /** A study card that is the answer (IP-030 §6). */
+  study?: IAssistantStudy;
+  /** Follow-up chips under the answer. Live only — never stored. */
+  suggestions?: IAssistantSuggestion[];
+  /** Places in the portal the answer offers to show ("Show me"). Live only — never stored. */
+  guide?: IAssistantGuide;
+  /** The stored row of an assistant message, for feedback; a streamed answer learns it from the chat afterwards. */
+  serverId?: string;
+  /** The reader's rating of this answer. */
+  feedback?: IAssistantFeedback;
+  /** A failure that never reached the catalog (rate limit, network): nothing is stored for it. */
+  localOnly?: boolean;
+  /** On a failed turn the catalog allows to retry: what to send again. */
+  retry?: { message: string; entryId?: string; contexts?: IChatContext[] };
   status?: "streaming" | "done" | "error";
+  /**
+   * Translation key of what the assistant is doing while no text streams
+   * (`status` SSE event). Live only — never stored with the chat.
+   */
+  progress?: string;
+  /** Tool calls of this answer, in order, for the activity log. Live only — never stored. */
+  activity?: IAssistantToolActivity[];
 }
 
 /** The publication the open chat is about, so page citations can open it in the viewer. */
@@ -49,6 +92,8 @@ export interface AiChatSubject {
   acquisitionId?: string | null;
   /** False for Readium LCP books: they are borrowed, so nothing opens them in the viewer. */
   readable?: boolean;
+  /** The reader's copy the chat is bound to, if any: AI highlights go into it. */
+  userAcquisitionId?: string | null;
 }
 
 export interface IAppContext {
@@ -121,16 +166,12 @@ const AppProvider = ({ children }: IContextProviderParams) => {
   const [showAiAssistant, setShowAiAssistant] = useState<boolean>(false);
   const [editingEntryTitle, setEditingEntryTitle] = useState<string>("");
   
-  // Theme is configured via a build-time env var. The catalog UUID lives in
-  // import.meta.env.ELVIRA_CATALOG_ID and is read directly at each call site.
-  const elviraTheme = import.meta.env.ELVIRA_THEME || 'default';
+  // Theme comes from the portal config (build default or the deployment's /config.json, #61).
+  // The catalog UUID is config.ELVIRA_CATALOG_ID, read directly at each call site.
+  const elviraTheme = config.ELVIRA_THEME || 'stu';
 
-  // assets / LOGOS - dynamically generated based on elviraTheme
-  // Use 'default' as fallback for unknown catalog values
-  const getAssetPath = (catalog: string) => {
-    const knownCatalogs = ['fiit', 'mtf', 'fad', 'fchpt', 'fei', 'sjf', 'svf', 'ku', 'stu'];
-    return knownCatalogs.includes(catalog) ? catalog : 'default';
-  };
+  // Logos and colours: STU (the default, also for an unknown value) or KU.
+  const getAssetPath = (theme: string) => (theme === 'ku' ? 'ku' : 'stu');
   
   const assetTheme = getAssetPath(elviraTheme);
   const logoDark = `/assets/${assetTheme}/elvira/logo-dark.png`;
@@ -214,14 +255,9 @@ const AppProvider = ({ children }: IContextProviderParams) => {
     }
   };
 
-  const umamiTrack = (title: string, data?: object) => {
-    const tracker = (
-      window as unknown as {
-        umami?: { track: (title: string, data?: object) => void };
-      }
-    ).umami;
-    tracker?.track(title, data);
-  };
+  // Named reader actions go to Umami and Faro through the one analytics layer (lib/analytics, #59).
+  // Kept on the context under its old name for the existing call sites.
+  const umamiTrack = (title: string, data?: object) => track(title, data);
 
   const clearFilters = () => {
     const params = new URLSearchParams();
@@ -348,26 +384,13 @@ const AppProvider = ({ children }: IContextProviderParams) => {
       setIsSmallDevice(newWidth < 959);
     };
 
-    // handle esc
-    const handleESC = (e?: KeyboardEvent) => {
-      // Only act when an entry detail is actually open. Otherwise this rewrote
-      // the URL on every Esc press (e.g. closing an admin drawer) and, since
-      // AppProvider sits above the routes, sent the user back to the homepage.
-      if (e?.code?.toLocaleLowerCase() === "escape" && searchParams.has("entry-detail-id")) {
-        searchParams.delete("entry-detail-id");
-        setSearchParams(searchParams);
-      }
-    };
-
-    // Attach the event listener when the component mounts
+    // Escape on the publication dialog is the dialog's own (DetailModal → useEscapeLayer → useEntryDialog's
+    // history-aware close); a second, global handler here used to strip the param and push a history entry.
     window.addEventListener("resize", handleResize);
-    window.addEventListener("keydown", handleESC);
-    // Clean up the event listener when the component unmounts
     return () => {
       window.removeEventListener("resize", handleResize);
-      window.removeEventListener("keydown", handleESC);
     };
-  }, [searchParams]);
+  }, []);
 
   // track searchParam for umami
   useEffect(() => {
@@ -409,7 +432,8 @@ const AppProvider = ({ children }: IContextProviderParams) => {
         value.length > 0 &&
         previousParams.current[key] !== value
       ) {
-        umamiTrack(eventName, { [key]: value });
+        // Umami only: these follow URL changes, not clicks, and carry search text (never sent to Faro).
+        track(eventName, { [key]: value }, { faro: false });
       }
     });
 

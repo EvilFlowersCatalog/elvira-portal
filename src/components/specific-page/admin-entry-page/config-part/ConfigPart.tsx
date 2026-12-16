@@ -1,8 +1,11 @@
 import { useTranslation } from 'react-i18next';
+import { useParams } from 'react-router-dom';
 import { IPartParams, IConfig } from '../../../../utils/interfaces/general/general';
 import useAppContext from '../../../../hooks/contexts/useAppContext';
 import { Switch } from '../../../admin/Field';
 import Select from '../../../primitives/Select';
+import { OCR_ISSUE_URL } from '../../../admin/jobs/jobsUi';
+import ContentPolicyPicker from '../../../admin/policies/ContentPolicyPicker';
 
 /** Boolean reader/access flags, rendered data-driven with helper text. */
 type BoolKey = keyof Pick<
@@ -29,6 +32,8 @@ const BOOL_FIELDS: { key: BoolKey; labelKey: string; helpKey: string; event: str
 ];
 
 const ConfigPart = ({ entry, setEntry }: IPartParams) => {
+  // Only the edit route has an entry to assign a policy to (`edit/:entry-id`).
+  const { 'entry-id': entryId } = useParams();
   const { umamiTrack } = useAppContext();
   const { t } = useTranslation();
   const config = entry.config;
@@ -77,6 +82,15 @@ const ConfigPart = ({ entry, setEntry }: IPartParams) => {
             />
             <p className="ml-14 text-xs text-zinc-500 dark:text-zinc-400">
               {t(`entry.wizard.configHelp.${f.helpKey}`)}
+              {/* The catalog stores these but never reads them (EvilFlowersCatalog#146). */}
+              {(f.key === 'evilflowers_ocr_enabled' || f.key === 'evilflowers_ocr_rewrite') && (
+                <span className="mt-0.5 block text-amber-700 dark:text-amber-300">
+                  {t('administration.jobs.ocr.switchNoEffect')}{' '}
+                  <a href={OCR_ISSUE_URL} target="_blank" rel="noreferrer" className="underline">
+                    #146
+                  </a>
+                </span>
+              )}
             </p>
           </div>
         ))}
@@ -99,6 +113,18 @@ const ConfigPart = ({ entry, setEntry }: IPartParams) => {
           <p className="text-xs text-zinc-500 dark:text-zinc-400">{t('entry.wizard.configHelp.readiumAmount')}</p>
         </div>
       )}
+
+      {/* Content policy (#47): saved on change through the assign endpoint, an existing entry only (the entry
+          form merges `config`, so it could never clear the key). */}
+      {entryId ? (
+        <ContentPolicyPicker
+          id="entry-content-policy"
+          entryId={entryId}
+          entryValue={config?.content_policy}
+          inheritLabel={t('administration.policies.picker.inheritCatalog')}
+          hint={t('administration.policies.picker.entryHint')}
+        />
+      ) : null}
     </div>
   );
 };

@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { IoSearchOutline } from 'react-icons/io5';
 import { useSearchParams } from 'react-router-dom';
 import ElviraInput from '../inputs/ElviraInput';
-import AiAssistant from '../dialogs/AiAssistant';
 import SearchSuggestions from './SearchSuggestions';
 import useAppContext from '../../hooks/contexts/useAppContext';
+import { useFeature } from '../../features/features';
+import { track } from '../../lib/analytics';
 
 interface ISearchBar {
   param: string;
@@ -16,12 +17,14 @@ interface ISearchBar {
 
 const SearchBar = ({
   param,
-  aiEnabled = true,
+  aiEnabled: aiAllowed = true,
   enableSuggestions = true,
   shouldRedirectSuggestions = false,
 }: ISearchBar) => {
   const { t } = useTranslation();
   const { setShowAiAssistant } = useAppContext();
+  const assistantOn = useFeature('assistant');
+  const aiEnabled = aiAllowed && assistantOn;
   const [searchParams, setSearchParams] = useSearchParams();
   const [input, setInput] = useState<string>('');
   const [isFocused, setIsFocused] = useState<boolean>(false);
@@ -33,6 +36,8 @@ const SearchBar = ({
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // One user action per search (#59), joined with the calls it starts; never the search text.
+    track('Search Submit', { param });
     if (input) searchParams.set(param, input);
     else searchParams.delete(param);
     setSearchParams(searchParams);
@@ -46,6 +51,7 @@ const SearchBar = ({
 
   return (
     <form
+      data-guide="search"
       className="relative flex flex-col flex-1 items-center gap-2 text-darkGray dark:text-white"
       onSubmit={submit}
     >
@@ -75,6 +81,7 @@ const SearchBar = ({
       {aiEnabled && (
         <>
           <button
+            type="button"
             onClick={() => setShowAiAssistant(true)}
             className="absolute md:right-4 md:bottom-2 size-fit flex items-center gap-2 text-xs text-primaryText dark:text-primaryLight bg-primaryLight dark:bg-primaryDark rounded-md px-2 py-1 max-md:relative max-md:w-full max-md:flex max-md:justify-center max-md:p-3"
           >
@@ -89,7 +96,6 @@ const SearchBar = ({
             </svg>
             <p className="whitespace-nowrap">{t('assistant.title')}</p>
           </button>
-          <AiAssistant />
         </>
       )}
     </form>

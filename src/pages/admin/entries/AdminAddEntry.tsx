@@ -1,4 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom';
+import { config } from '@/lib/config';
 import { ChangeEvent, FormEvent, useState } from 'react';
 import { IEntryNew, IEntryNewForm } from '../../../utils/interfaces/entry';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +10,7 @@ import useUploadEntry from '../../../hooks/api/entries/useUploadEntry';
 import useCreateEntryAcquistion from '../../../hooks/api/acquisitiions/useCreateEntryAcquistion';
 import useAppContext from '../../../hooks/contexts/useAppContext';
 import AdminEntryForm from './AdminEntryForm';
+import { identifiersPayload } from '../../../utils/func/identifiers';
 
 const AdminAddEntry = () => {
   const { umamiTrack } = useAppContext();
@@ -77,12 +79,10 @@ const AdminAddEntry = () => {
       language_code: entry.language_code,
       config: entry.config,
       categories: entry.categories,
-      identifiers: {
-        doi: entry.identifiers?.doi ?? '',
-        isbn: entry.identifiers?.isbn ?? '',
-      },
+      identifiers: identifiersPayload(entry.identifiers),
       citation: entry.citation ?? '',
       publisher: entry.publisher,
+      edition: entry.edition?.trim() || null,
       image: stringImage,
     };
     if (entry.published_at) newEntry.published_at = entry.published_at;
@@ -96,7 +96,7 @@ const AdminAddEntry = () => {
       // Upload
       try {
         setIsLoading(true);
-        const info = await uploadEntry(newEntry, import.meta.env.ELVIRA_CATALOG_ID || undefined);
+        const info = await uploadEntry(newEntry, config.ELVIRA_CATALOG_ID || undefined);
 
         await Promise.all(
           files.map(async (item) => {
@@ -110,7 +110,7 @@ const AdminAddEntry = () => {
               entryAcquisition.append('content', item.file);
               entryAcquisition.append('metadata', JSON.stringify(metadata));
 
-              await createEntryAcquisition(entryAcquisition, info.id, import.meta.env.ELVIRA_CATALOG_ID || undefined);
+              await createEntryAcquisition(entryAcquisition, info.id, config.ELVIRA_CATALOG_ID || undefined);
             } catch {
               // Show error notification
               toast.error(

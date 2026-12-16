@@ -11,8 +11,11 @@ export enum NAVIGATION_PATHS {
   feeds = '/feeds',
   categories = '/categories',
   history = '/history',
+  explore = '/explore',
   licenses = '/licenses',
+  /** Old reader address, redirected to `/entries/:id/read` (routes/loaders.ts). Build reader links with lib/links. */
   viewer = '/viewer/',
+  cite = '/cite/',
   aiAssistant = '/ai-assistant',
   help = '/help',
   helpBooks = '/help/books',
@@ -21,6 +24,7 @@ export enum NAVIGATION_PATHS {
   helpViewer = '/help/viewer',
   helpAi = '/help/ai',
   helpProfile = '/help/profile',
+  helpReaders = '/help/readers',
   aiChatHistory = '/ai-chat-history',
   adminHome = '/administration',
   adminEntries = '/administration/entries',
@@ -35,6 +39,13 @@ export enum NAVIGATION_PATHS {
   adminAccess = '/administration/access',
   adminApiKeys = '/administration/api-keys',
   adminLoans = '/administration/loans',
+  adminReviews = '/administration/reviews',
+  adminJobs = '/administration/jobs',
+  adminSettings = '/administration/settings',
+  adminFeatures = '/administration/features',
+  adminContentPolicies = '/administration/content-policies',
+  adminHarvest = '/administration/harvest',
+  adminHarvestConflicts = '/administration/harvest/conflicts',
 }
 
 export enum THEME_TYPE {
@@ -93,6 +104,8 @@ export interface IConfig {
 
   readium_enabled: boolean;
   readium_amount: number;
+  /** Content policy key (EvilFlowersCatalog#174); absent or null = inherit from the catalog. */
+  content_policy?: string | null;
 }
 
 export interface IModalParams {

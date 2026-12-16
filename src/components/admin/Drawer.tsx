@@ -2,12 +2,16 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { FiX } from 'react-icons/fi';
 import IconButton from './IconButton';
+import useEscapeLayer from '../../hooks/useEscapeLayer';
+import { useTranslation } from 'react-i18next';
 
 interface DrawerProps {
   open: boolean;
   onClose: () => void;
   title: string;
   description?: string;
+  /** Quiet line under the description, e.g. the record's id to copy. */
+  meta?: React.ReactNode;
   children: React.ReactNode;
   /** Sticky footer actions (e.g. Save / Cancel). */
   footer?: React.ReactNode;
@@ -24,18 +28,20 @@ export default function Drawer({
   onClose,
   title,
   description,
+  meta,
   children,
   footer,
   width = 'max-w-md',
 }: DrawerProps) {
+  const { t } = useTranslation();
   const panelRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
+
+  useEscapeLayer(onClose, open);
 
   useEffect(() => {
     if (!open) return;
     previouslyFocused.current = document.activeElement as HTMLElement;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    document.addEventListener('keydown', onKey);
     // Move focus into the panel.
     const t = setTimeout(() => {
       const focusable = panelRef.current?.querySelector<HTMLElement>(
@@ -44,11 +50,12 @@ export default function Drawer({
       focusable?.focus();
     }, 30);
     return () => {
-      document.removeEventListener('keydown', onKey);
       clearTimeout(t);
       previouslyFocused.current?.focus?.();
     };
-  }, [open, onClose]);
+    // Only on open/close: callers pass inline `onClose`, and a list that polls behind the drawer
+    // would otherwise yank focus back to the first control on every refresh.
+  }, [open]);
 
   if (!open) return null;
 
@@ -74,8 +81,9 @@ export default function Drawer({
             {description && (
               <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400 truncate">{description}</p>
             )}
+            {meta && <div className="mt-0.5 flex items-center gap-2">{meta}</div>}
           </div>
-          <IconButton label="Close" variant="ghost" onClick={onClose}>
+          <IconButton label={t('common.close')} variant="ghost" onClick={onClose}>
             <FiX size={18} />
           </IconButton>
         </div>

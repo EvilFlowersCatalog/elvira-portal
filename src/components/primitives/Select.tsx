@@ -2,6 +2,7 @@ import { CSSProperties, KeyboardEvent, useEffect, useId, useLayoutEffect, useRef
 import { createPortal } from 'react-dom';
 import { RiArrowDownSLine } from 'react-icons/ri';
 import { twMerge } from 'tailwind-merge';
+import useEscapeLayer from '../../hooks/useEscapeLayer';
 
 const LIST_MAX_HEIGHT = 240;
 const LIST_GAP = 4;
@@ -61,9 +62,14 @@ const Select = ({
       const below = window.innerHeight - trigger.bottom - LIST_GAP - VIEWPORT_MARGIN;
       const above = trigger.top - LIST_GAP - VIEWPORT_MARGIN;
       const up = dropUp ? above >= listHeight || above > below : below < listHeight && above > below;
+      // At least as wide as the trigger, wider when the labels need it (never past the viewport).
+      const maxWidth = Math.max(trigger.width, window.innerWidth - VIEWPORT_MARGIN * 2);
+      const left = Math.max(VIEWPORT_MARGIN, Math.min(trigger.left, window.innerWidth - VIEWPORT_MARGIN - (listRef.current?.offsetWidth ?? trigger.width)));
       setListStyle({
-        left: trigger.left,
-        width: trigger.width,
+        left,
+        minWidth: trigger.width,
+        width: 'max-content',
+        maxWidth,
         maxHeight: Math.max(Math.min(LIST_MAX_HEIGHT, up ? above : below), 96),
         ...(up ? { bottom: window.innerHeight - trigger.top + LIST_GAP } : { top: trigger.bottom + LIST_GAP }),
       });
@@ -85,14 +91,10 @@ const Select = ({
       if (ref.current?.contains(target) || listRef.current?.contains(target)) return;
       setOpen(false);
     };
-    const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDoc);
-      document.removeEventListener('keydown', onKey);
-    };
+    return () => document.removeEventListener('mousedown', onDoc);
   }, [open]);
+  useEscapeLayer(() => setOpen(false), open);
 
   const handleTriggerKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return;
@@ -121,7 +123,10 @@ const Select = ({
           triggerClassName
         )}
       >
-        <span className={twMerge('truncate', !selected && 'text-zinc-400 dark:text-zinc-500')}>
+        <span
+          title={selected?.label}
+          className={twMerge('truncate', !selected && 'text-zinc-400 dark:text-zinc-500')}
+        >
           {selected ? selected.label : placeholder}
         </span>
         <RiArrowDownSLine

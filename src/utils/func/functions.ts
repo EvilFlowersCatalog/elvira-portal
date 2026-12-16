@@ -1,3 +1,5 @@
+import { config } from '@/lib/config';
+
 export const getFileSize = (bytes: number): string => {
   if (bytes === 0) {
     return '0 Bytes';
@@ -26,23 +28,45 @@ export const getBase64 = async (fileBase: File | null) => {
   return base;
 };
 
+/**
+ * An RFC 4122 version 4 UUID from the platform's CSPRNG. `crypto.randomUUID` exists only in a secure
+ * context (HTTPS or localhost); the intranet portals are plain HTTP (#62), where `getRandomValues` still works.
+ */
 export const uuid = (): string => {
-  const hexValues = '0123456789abcdef';
-  let uuid = '';
-
-  for (let i = 0; i < 36; i++) {
-    const randomNumber = Math.random() * 16;
-    const digit = hexValues.charAt(
-      i === 14 ? 4 : i === 19 ? (randomNumber & 3) | 8 : randomNumber
-    );
-    uuid += i === 8 || i === 13 || i === 18 || i === 23 ? '-' : '';
-    uuid += digit;
-  }
-
-  return uuid;
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40; // version 4
+  b[8] = (b[8] & 0x3f) | 0x80; // variant 10
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 };
 
-export const updateMetaTag = (name: string, content: string | number) => {
+/** Max length of a feed `url_name` on the catalog side. */
+export const SLUG_MAX_LENGTH = 50;
+
+/**
+ * URL-safe slug: strips diacritics (`Nové knihy` → `nove-knihy`), lowercases,
+ * collapses every non-alphanumeric run into `-` and truncates to `maxLength`.
+ */
+export const slugify = (value: string, maxLength = SLUG_MAX_LENGTH): string =>
+  value
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, maxLength)
+    .replace(/-+$/, '');
+
+/** Next numbered variant of a slug: `novinky` → `novinky-2`, `novinky-2` → `novinky-3` (within `maxLength`). */
+export const nextSlug = (slug: string, maxLength = SLUG_MAX_LENGTH): string => {
+  const match = /^(.*)-(\d+)$/.exec(slug);
+  const base = match ? match[1] : slug;
+  const suffix = `-${match ? Number(match[2]) + 1 : 2}`;
+  return `${base.slice(0, maxLength - suffix.length).replace(/-+$/, '')}${suffix}`;
+};
+
+export const updateMetaTag =(name: string, content: string | number) => {
   document
     .querySelector(`meta[name=${name}]`)
     ?.setAttribute('content', content.toString());
@@ -54,7 +78,7 @@ export const withAccessToken = (
 ): string | null => {
   if (!url) return null;
   try {
-    const parsed = new URL(url, import.meta.env.ELVIRA_BASE_URL);
+    const parsed = new URL(url, config.ELVIRA_BASE_URL);
     parsed.searchParams.set('access_token', token ?? '');
     return parsed.toString();
   } catch {

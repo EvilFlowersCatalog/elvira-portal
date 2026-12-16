@@ -6,19 +6,20 @@ import PageMessage from '../../page/PageMessage';
 import { useTranslation } from 'react-i18next';
 import useAppContext from '../../../hooks/contexts/useAppContext';
 import ToolsContainer from '../../tools/ToolsContainer';
-import EntryDetail from '../entry/details/EntryDetail';
 import { H1 } from '../../primitives/Heading';
 import { AdvancedSearchWrapper } from './AdvancedSearch';
 import OpenFiltersButton from '../../buttons/OpenFiltersButton';
-import LicenseCalendar from '../entry/details/LicenseCalendar';
+import { hasListFilters } from '@/lib/links/params';
 import { IItemContainerList } from '../../../hooks/api/useInfiniteItemContainer';
 import { EntryFilters } from '../../../hooks/api/entries/entryFilters';
+import SearchNotice from './SearchNotice';
 
 interface IItemContainer {
   children: ReactNode;
   list: IItemContainerList;
   showLayout?: boolean;
   isEntries?: boolean;
+  /** @deprecated The one publication dialog (App) refreshes the shelf itself; kept for existing callers. */
   triggerReload?: (() => void) | null;
   searchSpecifier: string;
   title?: string;
@@ -30,12 +31,17 @@ interface IItemContainer {
   /** Extra filters that bound the listed entries (e.g. the shelf's ids) so the
    * sidebar's facet counts match this page. `null` while the scope is loading. */
   entryScope?: Partial<EntryFilters> | null;
+  /** Shown instead of "no results" when the list is empty and no search/filter is active. */
+  emptyMessage?: string;
+  /** Result tabs under the heading (e.g. publications | figures and tables). */
+  tabs?: ReactNode;
+  /** Replaces the list's results (loading, empty, items) while another tab is active. */
+  panel?: ReactNode;
 }
 
 const ItemContainer = ({
   children,
   list,
-  triggerReload = null,
   showLayout = false,
   isEntries = true,
   searchSpecifier,
@@ -46,6 +52,9 @@ const ItemContainer = ({
   showResultsHeading = true,
   enableSort = true,
   entryScope,
+  emptyMessage,
+  tabs,
+  panel,
 }: IItemContainer) => {
   const { handleScroll } = useAppContext();
   const { t } = useTranslation();
@@ -61,6 +70,10 @@ const ItemContainer = ({
 
   // Background refetch (new filter/search while previous results stay visible).
   const isRefreshing = list.isFetching && !list.isLoading;
+  const hasFilters = hasListFilters(searchParams);
+  const resultsHeading =
+    searchParams.get('author') && !searchParams.get('query') ? searchParams.get('author') :
+    searchParams.get('query') ? t('page.resultsQuery') : '';
 
   return (
     <>
@@ -98,33 +111,38 @@ const ItemContainer = ({
           enableSort={enableSort}
         />
 
-        <AdvancedSearchWrapper enabled={isEntries} entryScope={entryScope}>
+        <AdvancedSearchWrapper enabled={isEntries} entryScope={entryScope} facets={list.facets}>
           <>
-            {showResultsHeading && (
+            {showResultsHeading && resultsHeading && (
               <h2 className='px-4 text-secondary dark:text-secondaryLight text-lg font-medium text-left mb-4'>
-                {searchParams.get('author') && !searchParams.get('query') ? searchParams.get('author') :
-                searchParams.get('query') ? t('page.resultsQuery') :
-                ""}
+                {resultsHeading}
                 {searchParams.get('query') && <span className="font-bold ml-1">"{searchParams.get('query')}"</span>}
               </h2>
             )}
 
-            {list.isLoading && <PageLoading entries={isEntries} showLayout={showLayout} />}
+            {tabs}
 
-            {!list.isLoading && list.isError && <PageMessage message={t('page.error')} />}
+            {/* Outside the results branch: a correction matters most when nothing matched. */}
+            {!list.isLoading && !list.isError && <SearchNotice search={list.search} />}
 
-            {!list.isLoading && !list.isError && (
+            {panel}
+
+            {!panel && list.isLoading && <PageLoading entries={isEntries} showLayout={showLayout} />}
+
+            {!panel && !list.isLoading && list.isError && <PageMessage message={t('page.error')} />}
+
+            {!panel && !list.isLoading && !list.isError && (
               <>
                 {list.items.length > 0 ? (
                   children
                 ) : (
-                  <p className='text-center px-4 py-10'>{t('page.noResults')}</p>
+                  <p className='text-center px-4 py-10'>
+                    {emptyMessage && !hasFilters ? emptyMessage : t('page.noResults')}
+                  </p>
                 )}
               </>
             )}
             <OpenFiltersButton />
-            <EntryDetail triggerReload={triggerReload} />
-            <LicenseCalendar />
           </>
         </AdvancedSearchWrapper>
       </div>

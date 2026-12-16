@@ -2,7 +2,6 @@ import { useTranslation } from "react-i18next";
 import { ChangeEvent, FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { IoSearchOutline } from "react-icons/io5";
-import { PiSparkle } from "react-icons/pi";
 import {
   NAVIGATION_PATHS,
   THEME_TYPE,
@@ -11,15 +10,15 @@ import useAppContext from "../../../hooks/contexts/useAppContext";
 import ElviraInput from "../../inputs/ElviraInput";
 import Button from "../../buttons/Button";
 import { H1 } from "../../primitives/Heading";
-import AiAssistant from "../../dialogs/AiAssistant";
 import SearchSuggestions from "../../tools/SearchSuggestions";
+import { useFeature } from "../../../features/features";
 
 const HomeHeader = () => {
   const { t } = useTranslation();
   const [searchInput, setSearchInput] = useState<string>("");
   const [isFocused, setIsFocused] = useState<boolean>(false);
-  const [isSmartSearch, setIsSmartSearch] = useState<boolean>(false);
   const { setShowAiAssistant } = useAppContext();
+  const assistantOn = useFeature("assistant");
 
   const navigate = useNavigate();
 
@@ -33,7 +32,6 @@ const HomeHeader = () => {
     const params = new URLSearchParams();
     if (searchInput) {
       params.set("query", searchInput);
-      if (isSmartSearch) params.set("smart", "1");
 
       navigate({
         pathname: NAVIGATION_PATHS.library,
@@ -48,11 +46,15 @@ const HomeHeader = () => {
         <H1 className="px-0">{t("about.title")}</H1>
       </div>
 
+      {assistantOn && (
       <div
+        data-guide="home-ai-banner"
         className="text-white w-full py-4 px-5 rounded-lg relative"
         style={{
           background:
-            "linear-gradient(90deg,color-mix(in srgb, var(--color-primary) 50%, #666) 30%,color-mix(in srgb, var(--color-primary) 80%, #aaa) 60%,var(--color-primary) 100%)",
+            // From the theme's dark tint (white text and the primary button sit there) to the brand colour,
+            // so light brands (KU gold) keep contrast instead of turning olive against grey.
+            "linear-gradient(90deg, var(--color-primary-dark) 0%, var(--color-primary-dark) 35%, color-mix(in srgb, var(--color-primary-dark) 45%, var(--color-primary)) 70%, var(--color-primary) 100%)",
           boxShadow: "0px 4px 12px 0px #0000001A",
         }}
       >
@@ -86,8 +88,10 @@ const HomeHeader = () => {
           </svg>
         </div>
       </div>
+      )}
 
       <form
+        data-guide="home-search"
         className="relative flex flex-col w-full items-center gap-1 text-darkGray dark:text-white"
         onSubmit={submit}
       >
@@ -95,44 +99,18 @@ const HomeHeader = () => {
           type={"text"}
           value={searchInput}
           placeholder={t("home.search")}
-          nativePlaceholder={isSmartSearch ? t("home.searchSmart") : undefined}
           onFocus={() => setIsFocused(true)}
           onBlur={() => setTimeout(() => setIsFocused(false), 200)}
           onChange={handleSearchInput}
-          className="border-none md:pr-32"
-          paddingLeft={58}
+          className={assistantOn ? "border-none md:pr-32" : "border-none"}
+          paddingLeft={40}
         />
         <button
-          type="button"
-          onClick={() => setIsSmartSearch((prev) => !prev)}
-          className="absolute left-2 top-[32px]"
-          aria-label={isSmartSearch ? t("search.smartOff") : t("search.smartOn")}
+          type="submit"
+          aria-label={t("home.search")}
+          className="absolute left-2 top-[31px]"
         >
-          <div
-            className="relative w-[44px] h-[24px] rounded-[15px] transition-all duration-200"
-            style={{
-              background: isSmartSearch
-                ? "rgba(177,217,255,0.2)"
-                : "rgba(217,217,217,0.2)",
-              boxShadow: isSmartSearch
-                ? "inset -1px 1px 2.5px 0px rgba(0,0,0,0.25)"
-                : "inset 1px 1px 2.5px 0px rgba(0,0,0,0.25)",
-            }}
-          >
-            <div
-              className="absolute top-[2px] size-[20px] flex items-center justify-center transition-all duration-200"
-              style={{ left: isSmartSearch ? "22px" : "2px" }}
-            >
-              <IoSearchOutline
-                size={18}
-                className={`transition-colors duration-200 ${isSmartSearch ? "text-primary" : "text-darkGray dark:text-white"}`}
-              />
-              <PiSparkle
-                size={9}
-                className={`absolute -top-0.5 -right-0.5 text-primary transition-opacity duration-200 ${isSmartSearch ? "opacity-100" : "opacity-0"}`}
-              />
-            </div>
-          </div>
+          <IoSearchOutline size={25} aria-hidden="true" />
         </button>
 
         {isFocused && (
@@ -143,7 +121,9 @@ const HomeHeader = () => {
           />
         )}
 
+        {assistantOn && (
         <button
+          type="button"
           onClick={() => {
             setShowAiAssistant(true);
           }}
@@ -164,8 +144,8 @@ const HomeHeader = () => {
             />
           </svg>
           <p className="whitespace-nowrap">{t("assistant.title")}</p>
-          <AiAssistant />
         </button>
+        )}
       </form>
     </div>
   );

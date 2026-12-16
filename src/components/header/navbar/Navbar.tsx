@@ -26,11 +26,14 @@ import {
 import useAuthContext from "../../../hooks/contexts/useAuthContext";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
-import { FiLogOut, FiUser } from "react-icons/fi";
+import { FiCompass, FiLogOut, FiMap, FiUser } from "react-icons/fi";
+import GuideExplore from "../../guide/GuideExplore";
 import Gravatar from "react-gravatar";
 import Button from "../../buttons/Button";
 import { ReactElement, useEffect, useRef, useState } from "react";
 import { IoMoonOutline, IoSunnyOutline } from "react-icons/io5";
+import { useFeature } from "../../../features/features";
+import { userEmail } from "../../../utils/institution";
 
 interface INavbarButtonParams {
   name: string;
@@ -39,6 +42,8 @@ interface INavbarButtonParams {
   isActive: boolean;
   onClick?: ((...args: any) => void) | null;
   textVisible?: boolean;
+  /** Anchor the assistant's guide lights up (`data-guide`). */
+  guide?: string;
 }
 const NavbarButton = ({
   name,
@@ -47,11 +52,17 @@ const NavbarButton = ({
   isActive,
   onClick = null,
   textVisible = true,
+  guide,
 }: INavbarButtonParams) => {
   const { specialNavigation, umamiTrack } = useAppContext();
 
   return (
     <button
+      data-guide={guide}
+      // Collapsed: icon only, so name it for screen readers and hover.
+      aria-label={textVisible ? undefined : name}
+      title={textVisible ? undefined : name}
+      aria-current={isActive ? 'page' : undefined}
       className={`text-sm flex gap-2 items-center ${textVisible ? "px-4 w-full" : "px-2 justify-center w-fit mx-auto"} py-1 rounded-md ${
         isActive
           ? "bg-primaryLight text-primary"
@@ -88,20 +99,13 @@ const Navbar = () => {
     umamiTrack,
   } = useAppContext();
   const { auth, logout } = useAuthContext();
+  const graphOn = useFeature("graph");
+  const assistantOn = useFeature("assistant");
+  const lendingOn = useFeature("lending");
+  const helpOn = useFeature("help");
 
   const { t } = useTranslation();
   const location = useLocation();
-  const stuLinks: { [key: string]: string } = {
-    ["fiit"]: "https://www.fiit.stuba.sk/",
-    ["mtf"]: "https://www.mtf.stuba.sk/",
-    ["fad"]: "https://www.fad.stuba.sk/",
-    ["fchpt"]: "https://www.fchpt.stuba.sk/",
-    ["fei"]: "https://www.fei.stuba.sk/",
-    ["sjf"]: "https://www.sjf.stuba.sk/",
-    ["svf"]: "https://www.svf.stuba.sk/",
-    ["ku"]: "https://www.ku.sk/",
-  };
-
   // Function for returning if theme is dark cuz of lot of usage
   const isDark = () => {
     return theme === THEME_TYPE.dark;
@@ -127,6 +131,7 @@ const Navbar = () => {
 
   const [isCollapsed, setIsCollapsed] = useState(!isSmallDevice);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -201,6 +206,7 @@ const Navbar = () => {
             ) : null }
             <NavbarButton
               name={t("navbarMenu.home")}
+              guide="nav-home"
               path={NAVIGATION_PATHS.home}
               icon={<HomeIcon size={20} />}
               isActive={location.pathname === NAVIGATION_PATHS.home}
@@ -208,6 +214,7 @@ const Navbar = () => {
             />
             <NavbarButton
               name={t("navbarMenu.library")}
+              guide="nav-library"
               path={NAVIGATION_PATHS.library}
               icon={<LibraryIcon size={20} />}
               isActive={location.pathname === NAVIGATION_PATHS.library}
@@ -215,6 +222,7 @@ const Navbar = () => {
             />
             <NavbarButton
               name={t("navbarMenu.feeds")}
+              guide="nav-feeds"
               path={NAVIGATION_PATHS.feeds}
               icon={<FeedsIcon size={20} />}
               isActive={location.pathname === NAVIGATION_PATHS.feeds}
@@ -222,21 +230,35 @@ const Navbar = () => {
             />
             <NavbarButton
               name={t("navbarMenu.categories")}
+              guide="nav-categories"
               path={NAVIGATION_PATHS.categories}
               icon={<CategoriesIcon size={20} />}
               isActive={location.pathname === NAVIGATION_PATHS.categories}
               textVisible={!isCollapsed}
             />
-            <NavbarButton
-              name={t("navbarMenu.aiAssistant")}
-              path={NAVIGATION_PATHS.aiChatHistory}
-              icon={<ChatIcon size={20} />}
-              isActive={
-                location.pathname === NAVIGATION_PATHS.aiAssistant ||
-                location.pathname === NAVIGATION_PATHS.aiChatHistory
-              }
-              textVisible={!isCollapsed}
-            />
+            {graphOn && (
+              <NavbarButton
+                name={t("navbarMenu.explore")}
+                guide="nav-explore"
+                path={NAVIGATION_PATHS.explore}
+                icon={<FiCompass size={20} />}
+                isActive={location.pathname === NAVIGATION_PATHS.explore}
+                textVisible={!isCollapsed}
+              />
+            )}
+            {assistantOn && (
+              <NavbarButton
+                name={t("navbarMenu.aiAssistant")}
+                guide="nav-ai"
+                path={NAVIGATION_PATHS.aiChatHistory}
+                icon={<ChatIcon size={20} />}
+                isActive={
+                  location.pathname === NAVIGATION_PATHS.aiAssistant ||
+                  location.pathname === NAVIGATION_PATHS.aiChatHistory
+                }
+                textVisible={!isCollapsed}
+              />
+            )}
             {/* <NavbarButton
             name={t('navbarMenu.about')}
             path={NAVIGATION_PATHS.about}
@@ -246,6 +268,7 @@ const Navbar = () => {
             {auth.isSuperUser && (
               <NavbarButton
                 name={t("navbarMenu.administration")}
+                guide="nav-admin"
                 path={NAVIGATION_PATHS.adminHome}
                 icon={<AdministrationIcon size={20} />}
                 isActive={location.pathname.includes("administration")}
@@ -274,6 +297,7 @@ const Navbar = () => {
             )}
             <NavbarButton
               name={t("navbarMenu.myShelf")}
+              guide="nav-shelf"
               path={NAVIGATION_PATHS.shelf}
               icon={<BookmarkIcon size={20} />}
               isActive={location.pathname === NAVIGATION_PATHS.shelf}
@@ -281,18 +305,22 @@ const Navbar = () => {
             />
             <NavbarButton
               name={t("navbarMenu.history")}
+              guide="nav-history"
               path={NAVIGATION_PATHS.history}
               icon={<ClockIcon size={20} />}
               isActive={location.pathname === NAVIGATION_PATHS.history}
               textVisible={!isCollapsed}
             />
-            <NavbarButton
-              name={t("navbarMenu.loan")}
-              path={NAVIGATION_PATHS.loans}
-              icon={<LoansIcon size={20} />}
-              isActive={location.pathname === NAVIGATION_PATHS.loans}
-              textVisible={!isCollapsed}
-            />
+            {lendingOn && (
+              <NavbarButton
+                name={t("navbarMenu.loan")}
+                guide="nav-loans"
+                path={NAVIGATION_PATHS.loans}
+                icon={<LoansIcon size={20} />}
+                isActive={location.pathname === NAVIGATION_PATHS.loans}
+                textVisible={!isCollapsed}
+              />
+            )}
           </div>
         )}
 
@@ -307,6 +335,7 @@ const Navbar = () => {
           )}
           <NavbarButton
             name={lang === LANG_TYPE.sk ? "EN" : "SK"}
+            guide="nav-language"
             onClick={switchLang}
             path=""
             icon={<LanguageIcon size={20} />}
@@ -318,6 +347,7 @@ const Navbar = () => {
               isDark() ? t("navbarMenu.lightMode") : t("navbarMenu.darkMode")
             }
             path=""
+            guide="nav-theme"
             onClick={switchTheme}
             icon={
               isDark() ? (
@@ -329,9 +359,21 @@ const Navbar = () => {
             isActive={false}
             textVisible={!isCollapsed}
           />
-          { import.meta.env.ELVIRA_EXPERIMENTAL_FEATURES === "true" && (
+          {auth && (
+            <NavbarButton
+              name={t("guide.explore.title")}
+              path=""
+              onClick={() => setGuideOpen(true)}
+              icon={<FiMap size={20} />}
+              isActive={false}
+              textVisible={!isCollapsed}
+            />
+          )}
+          <GuideExplore open={guideOpen} onClose={() => setGuideOpen(false)} />
+          {helpOn && (
           <NavbarButton
             name={t("navbarMenu.help")}
+            guide="nav-help"
             path={NAVIGATION_PATHS.help}
             icon={<HelpIcon size={20} />}
             isActive={false}
@@ -371,11 +413,12 @@ const Navbar = () => {
           )}
           {!isCollapsed ? (
             <button
+              data-guide="nav-profile"
               className="w-full flex h-10 items-center gap-3 rounded-lg px-3 bg-lightGray dark:bg-darkGray shadow-[0px_4px_6px_rgba(0,0,0,0.1)] hover:brightness-95 dark:hover:brightness-110 transition-all"
               onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
             >
               <Gravatar
-                email={`${auth.username}@stuba.sk`}
+                email={userEmail(auth.username) ?? ""}
                 size={28}
                 className="rounded-full shrink-0"
                 default="monsterid"
@@ -394,11 +437,15 @@ const Navbar = () => {
           ) : (
             <div className="w-full flex justify-center">
               <button
+                data-guide="nav-profile"
                 className="flex items-center justify-center w-11 h-10 bg-lightGray dark:bg-zinc-700 shadow-[0px_4px_6px_rgba(0,0,0,0.1)] rounded-lg hover:brightness-95 dark:hover:brightness-110 transition-all"
+                aria-label={auth.username}
+                aria-haspopup="menu"
+                aria-expanded={profileDropdownOpen}
                 onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
               >
                 <Gravatar
-                  email={`${auth.username}@stuba.sk`}
+                  email={userEmail(auth.username) ?? ""}
                   size={28}
                   className="rounded-full"
                   default="monsterid"

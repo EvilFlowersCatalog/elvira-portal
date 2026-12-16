@@ -9,6 +9,8 @@ import { IReservation, RESERVATION_STATUS } from '../../utils/interfaces/reserva
 import { problemDetailMessage } from '../../utils/problemDetail';
 import useUpdateReservation from '../../hooks/api/reservations/useUpdateReservation';
 import useFocusTrap from '../../hooks/useFocusTrap';
+import useEscapeLayer from '../../hooks/useEscapeLayer';
+import Thumbnail from '../items/entry/Thumbnail';
 
 const M = 'license.loansPage.modals';
 
@@ -29,13 +31,8 @@ export default function CancelReservationModal({ reservation, onClose, onSuccess
   const { t } = useTranslation();
   const dialogRef = useFocusTrap(true);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Escape closes this dialog only, not the ones below it.
+  useEscapeLayer(onClose);
 
   const isAvailable = reservation.status === RESERVATION_STATUS.available;
   const estimatedFrom = reservation.entry?.next_available_at
@@ -82,7 +79,11 @@ export default function CancelReservationModal({ reservation, onClose, onSuccess
 
         {/* Book info card */}
         <div className="bg-lightGray dark:bg-zinc-700 rounded-xl p-4 flex gap-3 items-center mb-8">
-          <div className="w-[55px] h-[78px] rounded-[5px] bg-gray-300 shrink-0" />
+          <Thumbnail
+            thumbnail={reservation.entry?.thumbnail}
+            alt=""
+            wrapperClassName="w-[55px] h-[78px] rounded-[5px] shrink-0"
+          />
           <div className="flex flex-col gap-2 min-w-0 flex-1">
             <p className="font-semibold text-sm text-secondary dark:text-secondaryLight truncate">
               {reservation.entry?.title || t(`${M}.unknownTitle`, { defaultValue: 'Unknown title' })}
@@ -91,7 +92,7 @@ export default function CancelReservationModal({ reservation, onClose, onSuccess
               {!isAvailable && (
                 <span className="flex items-center gap-1.5 text-xs px-2 py-0.5 rounded-[7px] bg-[#ffe5dd] border border-[#c30000] text-[#c30000]">
                   <HiOutlineUsers size={12} className="shrink-0" />
-                  {t(`${M}.queuePosition`, { defaultValue: 'Your position:' })} {reservation.position}. /{queueTotal}
+                  {t(`${M}.queuePosition`, { defaultValue: 'Your position:' })} {reservation.position} / {queueTotal}
                 </span>
               )}
               {!isAvailable && estimatedFrom && (

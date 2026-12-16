@@ -1,17 +1,15 @@
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { fmtDate } from '../../utils/func/adminDate';
 import { BiHistory } from 'react-icons/bi';
 import { CircleLoader } from 'react-spinners';
 import Breadcrumb from '../../components/buttons/Breadcrumb';
 import { H1 } from '../../components/primitives/Heading';
-import EntryDetail from '../../components/items/entry/details/EntryDetail';
-import AiAssistant from '../../components/dialogs/AiAssistant';
-import LicenseCalendar from '../../components/items/entry/details/LicenseCalendar';
+import useEntryDialog from '../../hooks/useEntryDialog';
+import { prefetchEntry } from '../../hooks/api/entries/entryQueries';
 import useGetActivity from '../../hooks/api/activity/useGetActivity';
 import useInfiniteItemContainer from '../../hooks/api/useInfiniteItemContainer';
-import useAuthContext from '../../hooks/contexts/useAuthContext';
 import { ActivityAction, IActivity } from '../../utils/interfaces/activity';
-import { withAccessToken } from '../../utils/func/functions';
+import Thumbnail from '../../components/items/entry/Thumbnail';
 
 const ACTION_COLORS: Record<ActivityAction, string> = {
   entry_downloaded: 'text-blue-600 dark:text-blue-400',
@@ -36,8 +34,7 @@ const PAGE_SIZE = 30;
 
 const History = () => {
   const { t } = useTranslation();
-  const { auth } = useAuthContext();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const dialog = useEntryDialog();
   const getActivity = useGetActivity();
 
   const list = useInfiniteItemContainer<IActivity>(['activity'], (page) =>
@@ -45,12 +42,7 @@ const History = () => {
   );
 
   // Every history row is about one entry; the detail popup already shows its loan / reservation state.
-  const openEntryDetail = (item: IActivity) => {
-    const params = new URLSearchParams(searchParams);
-    params.set('entry-detail-id', item.entry.id);
-    params.set('entry-catalog-id', item.entry.catalog_id);
-    setSearchParams(params);
-  };
+  const openEntryDetail = (item: IActivity) => dialog.open(item.entry.id, { catalogId: item.entry.catalog_id });
 
   const formatTimestamp = (timestamp: string) => {
     const date = new Date(timestamp);
@@ -68,7 +60,7 @@ const History = () => {
     } else if (diffDays < 7) {
       return `${diffDays} ${t('history.timeAgo.days')}`;
     }
-    return date.toLocaleDateString();
+    return fmtDate(date.toISOString());
   };
 
   const hasMore = list.page < list.maxPage;
@@ -105,6 +97,8 @@ const History = () => {
                   type="button"
                   key={item.id}
                   onClick={() => openEntryDetail(item)}
+                  onMouseEnter={() => prefetchEntry(item.entry.id, item.entry.catalog_id)}
+                  onFocus={() => prefetchEntry(item.entry.id, item.entry.catalog_id)}
                   className="w-full text-left bg-white dark:bg-zinc-800 rounded-lg p-4 shadow-sm hover:shadow-md transition-shadow border border-gray-200 dark:border-zinc-700"
                 >
                   <div className="flex items-center gap-4">
@@ -116,13 +110,10 @@ const History = () => {
                     </div>
 
                     {/* Thumbnail */}
-                    <img
-                      src={withAccessToken(item.entry.thumbnail, auth?.token) ?? '/assets/thumbnail.webp'}
-                      onError={(e) => {
-                        e.currentTarget.src = '/assets/thumbnail.webp';
-                      }}
+                    <Thumbnail
+                      thumbnail={item.entry.thumbnail}
                       alt=""
-                      className="flex-shrink-0 w-10 h-14 object-cover rounded"
+                      wrapperClassName="flex-shrink-0 w-10 h-14 rounded"
                     />
 
                     {/* Content */}
@@ -157,10 +148,6 @@ const History = () => {
           )}
         </div>
       </div>
-
-      <EntryDetail />
-      <AiAssistant />
-      <LicenseCalendar />
     </>
   );
 };

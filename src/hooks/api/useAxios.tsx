@@ -1,10 +1,21 @@
 import { MutableRefObject } from 'react';
 import axios, { CancelTokenSource } from 'axios';
+import { noteFailedRequest } from '../../lib/errorReference';
+import { config } from '../../lib/config';
+import { readStoredAuth } from '../../lib/session';
+
+/** Default request timeout: a hung request surfaces as an error after this, not after minutes. */
+export const DEFAULT_TIMEOUT = 30 * 1000;
+/**
+ * For requests that legitimately run long — file uploads and downloads, and calls that wait on the
+ * model (explain, AI highlights) or start text extraction. Pass it per request: `{ timeout: LONG_TIMEOUT }`.
+ */
+export const LONG_TIMEOUT = 5 * 60 * 1000;
 
 // Shared axios instance. Also imported directly (e.g. login / useGetMe).
 export const baseAxios = axios.create({
-  baseURL: import.meta.env.ELVIRA_BASE_URL,
-  timeout: 5 * 60 * 1000,
+  baseURL: config.ELVIRA_BASE_URL,
+  timeout: DEFAULT_TIMEOUT,
   headers: { 'Content-Type': 'application/json' },
 });
 
@@ -21,6 +32,8 @@ interface AxiosAuthState {
 }
 
 const authState: AxiosAuthState = {
+  // From the stored session, so route loaders (which run before AuthProvider renders) send the token too.
+  token: readStoredAuth()?.token,
   logout: () => {},
 };
 
@@ -46,6 +59,10 @@ baseAxios.interceptors.request.use(
 baseAxios.interceptors.response.use(
   (response) => response,
   (error) => {
+    // The catalog's trace id for this failure; error toasts show it as "Ref …" (errorReference).
+    // Cancelled requests (logout, navigation) are not failures a reader is told about.
+    const traceId = axios.isCancel(error) ? undefined : noteFailedRequest(error?.response?.headers, error?.response?.status);
+    if (traceId) error.traceId = traceId;
     if (error?.response?.status === 401) authState.logout();
     return Promise.reject(error);
   }

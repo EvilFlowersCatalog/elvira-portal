@@ -1,5 +1,4 @@
 import { useTranslation } from "react-i18next";
-import useAuthContext from "../../../../hooks/contexts/useAuthContext";
 import { IEntry, IEntryDetail } from "../../../../utils/interfaces/entry";
 import { useEffect, useState } from "react";
 import useAddToShelf from "../../../../hooks/api/my-shelf/useAddToShelf";
@@ -9,9 +8,15 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { NAVIGATION_PATHS } from "../../../../utils/interfaces/general/general";
 import useAppContext from "../../../../hooks/contexts/useAppContext";
 import { AvailabilityBadge, AvailabilityState } from "../details/AvailabilityBadge";
-import { withAccessToken } from "../../../../utils/func/functions";
+import Thumbnail, { FALLBACK_SRC } from "../Thumbnail";
 import { localize } from '../../../../utils/func/localized';
+import { setAuthorParams } from "../../../../hooks/api/entries/entryFilters";
+import Highlight from "../Highlight";
+import EntryLink from "../EntryLink";
 
+/** `search.matched` values shown as "matched in" badges. A title match is already
+ * visible as the highlighted title, so it gets no badge; unknown values are ignored. */
+const MATCHED_FIELDS = ['author', 'category', 'summary', 'publisher', 'semantic'];
 
 interface IEntryItem {
     entry: IEntry | IEntryDetail;
@@ -19,20 +24,24 @@ interface IEntryItem {
     id?: string;
     type?: 'ai-recommendation' | 'library-item';
     hasActiveLoan?: boolean;
+    /** Above-the-fold card: load its cover eagerly with high priority (LCP). */
+    priority?: boolean;
 }
 
-export default function EntryItem({ entry, triggerReload, id, type, hasActiveLoan }: IEntryItem) {
+export default function EntryItem({ entry, triggerReload, id, type, hasActiveLoan, priority = false }: IEntryItem) {
     const { titleLogoDark } = useAppContext();
-    const { auth } = useAuthContext();
     const { t } = useTranslation();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
     const addToShelf = useAddToShelf();
     const removeFromShelf = useRemoveFromShelf();
-    const [isOnShelf, setIsOnShelf] = useState<boolean>(entry.shelf_record_id != null);
+    // The shelf record lives here, never written back into `entry`: that object belongs to the
+    // React Query cache, and mutating it in place would desync the cache from what is rendered.
+    const [shelfRecordId, setShelfRecordId] = useState<string | null>(entry.shelf_record_id ?? null);
+    const isOnShelf = shelfRecordId != null;
 
     useEffect(() => {
-        setIsOnShelf(entry.shelf_record_id != null);
+        setShelfRecordId(entry.shelf_record_id ?? null);
 
         // Keep this card in sync when the same entry is bookmarked/unbookmarked
         // elsewhere. The listener MUST be cleaned up — previously it was added on
@@ -41,9 +50,7 @@ export default function EntryItem({ entry, triggerReload, id, type, hasActiveLoa
         const handleShelfUpdated = (event: Event) => {
             const customEvent = event as CustomEvent;
             if (customEvent.detail.id === entry.id) {
-                const updated = customEvent.detail.isOnShelf;
-                if (updated) entry.shelf_record_id = customEvent.detail.shelf_record_id;
-                setIsOnShelf(updated);
+                setShelfRecordId(customEvent.detail.isOnShelf ? customEvent.detail.shelf_record_id ?? null : null);
             }
         };
         document.addEventListener('shelf-updated', handleShelfUpdated);
@@ -53,9 +60,9 @@ export default function EntryItem({ entry, triggerReload, id, type, hasActiveLoa
     const handleBookmarkToggle = async () => {
         if (isOnShelf) {
             try {
-                await removeFromShelf(entry.shelf_record_id);
+                await removeFromShelf(shelfRecordId);
                 triggerReload?.();
-                setIsOnShelf(false);
+                setShelfRecordId(null);
                 toast.success(t('notifications.myShelf.remove.success')); // Notify user
                 document.dispatchEvent(new CustomEvent('shelf-updated', { detail: { id: entry.id, isOnShelf: false } }));
             } catch {
@@ -63,53 +70,41 @@ export default function EntryItem({ entry, triggerReload, id, type, hasActiveLoa
             }
         } else {
             try {
-                const shelfRecordId = await addToShelf(entry.id);
-                setIsOnShelf(true);
-                entry.shelf_record_id = shelfRecordId.response.id;
+                const created = await addToShelf(entry.id);
+                setShelfRecordId(created.response.id);
                 toast.success(t('notifications.myShelf.add.success')); // Notify user
-                document.dispatchEvent(new CustomEvent('shelf-updated', { detail: { id: entry.id, isOnShelf: true, shelf_record_id: entry.shelf_record_id } }));
+                document.dispatchEvent(new CustomEvent('shelf-updated', { detail: { id: entry.id, isOnShelf: true, shelf_record_id: created.response.id } }));
             } catch {
                 toast.error(t('notifications.myShelf.add.error')); // Notify user
             }
         }
     };
 
-    /* TODO: trigger search */
-
-    const openEntryDetail = () => {
-        const params = new URLSearchParams(searchParams);
-
-        if (type == 'ai-recommendation') {
-            params.set('dialog-priority', 'entry-detail')
-        }
-
-        params.set('entry-detail-id', entry.id);
-        params.set('entry-catalog-id', entry.catalog_id);
-
-        setSearchParams(params);
-    };
-
-    const handleParamClick = (name: string, value: string) => {
+    const applyFilter = (apply: (params: URLSearchParams) => void) => {
         if (location.pathname === NAVIGATION_PATHS.library) {
-            searchParams.set(name, value);
+            apply(searchParams);
             setSearchParams(searchParams);
         } else {
             const params = new URLSearchParams();
-            params.set(name, value);
+            apply(params);
             navigate({
                 pathname: NAVIGATION_PATHS.library,
                 search: params.toString(),
             });
         }
     };
+    const handleParamClick = (name: string, value: string) => applyFilter((params) => params.set(name, value));
+    const firstAuthor = entry.authors[0];
+    const handleAuthorClick = () => {
+        if (!firstAuthor) return;
+        applyFilter((params) =>
+            setAuthorParams(params, { id: firstAuthor.id, name: `${firstAuthor.name} ${firstAuthor.surname}`.trim() })
+        );
+    };
 
-    const [isFallbackImage, setIsFallbackImage] = useState(false);
-    const [imgLoaded, setImgLoaded] = useState(false);
-    function invalidImageFallback(e: React.SyntheticEvent<HTMLImageElement, Event>) {
-        e.currentTarget.src = '/assets/thumbnail.webp';
-        setIsFallbackImage(true);
-        setImgLoaded(true);
-    }
+    // Why this entry matched the search — only lists fetched with `query` carry it.
+    const search = 'search' in entry ? entry.search : undefined;
+    const matchedBadges = (search?.matched ?? []).filter((field) => MATCHED_FIELDS.includes(field));
 
     const hasAcquisitions = entry.acquisitions?.length > 0;
     const readiumEnabled = Boolean((entry as IEntryDetail).config?.readium_enabled);
@@ -129,39 +124,34 @@ export default function EntryItem({ entry, triggerReload, id, type, hasActiveLoa
     const queuePosition = availabilityState === 'reserved' ? entry.user_position ?? null : null;
 
     return (
-        <div className="group rounded-[8px] relative w-full bg-white dark:bg-strongDarkGray shadow-[0px_4px_6px_0px_rgba(0,0,0,0.1)] hover:shadow-[0_6px_20px_rgba(0,0,0,0.25)] dark:hover:shadow-strongDarkGray transition-shadow duration-300 flex flex-col gap-[7px] pb-[10px]">
+        <div data-guide={type === 'ai-recommendation' ? undefined : 'entry-card'} className="group rounded-[8px] relative w-full bg-white dark:bg-strongDarkGray shadow-[0px_4px_6px_0px_rgba(0,0,0,0.1)] hover:shadow-[0_6px_20px_rgba(0,0,0,0.25)] dark:hover:shadow-strongDarkGray transition-shadow duration-300 flex flex-col gap-[7px] pb-[10px]">
             {/* Book cover */}
             <div className="h-[163px] relative shrink-0 w-full overflow-hidden rounded-t-[8px] bg-lightGray dark:bg-darkGray">
-                <div
-                    onClick={openEntryDetail}
-                    role="button"
-                    tabIndex={0}
+                <EntryLink
+                    entryId={entry.id}
+                    catalogId={entry.catalog_id}
+                    onTop={type === 'ai-recommendation'}
                     aria-label={`${t('entry.detail.openDetail', { defaultValue: 'Open detail' })}: ${entry.title}`}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            openEntryDetail();
-                        }
-                    }}
-                    className="relative w-full h-full cursor-pointer select-none"
+                    className="block relative w-full h-full cursor-pointer select-none"
                 >
-                    <img
-                        className={`w-full h-full object-cover select-none transition-opacity duration-300 ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
-                        src={withAccessToken(entry.thumbnail, auth?.token) ?? undefined}
-                        alt={`Thumbnail ${entry.title}`}
-                        loading="lazy"
-                        decoding="async"
-                        onLoad={() => setImgLoaded(true)}
-                        onError={invalidImageFallback}
+                    <Thumbnail
+                        thumbnail={entry.thumbnail}
+                        alt={t('common.thumbnail', { title: entry.title })}
+                        className="select-none"
+                        wrapperClassName="w-full h-full"
+                        priority={priority}
+                        fallback={
+                            <>
+                                <img className="w-full h-full object-cover select-none" src={FALLBACK_SRC} alt="" />
+                                <img
+                                    className="absolute w-[80%] z-[2] top-1/2 -translate-y-1/2 left-1/2 -translate-x-1/2 group-hover:scale-110 transition-transform duration-300"
+                                    src={titleLogoDark}
+                                    alt='Elvira Logo'
+                                />
+                            </>
+                        }
                     />
-                    {isFallbackImage && (
-                        <img
-                            className="absolute w-[80%] z-[2] top-1/2 -translate-y-1/2 left-1/2 -translate-x-1/2 group-hover:scale-110 transition-transform duration-300"
-                            src={titleLogoDark}
-                            alt='Elvira Logo'
-                        />
-                    )}
-                </div>
+                </EntryLink>
                 <button
                     type="button"
                     onClick={handleBookmarkToggle}
@@ -210,21 +200,51 @@ export default function EntryItem({ entry, triggerReload, id, type, hasActiveLoa
 
                 {/* Title + Author */}
                 <div className="flex flex-col gap-[2px] w-full min-w-0">
-                    <h3
-                        onClick={openEntryDetail}
-                        className="cursor-pointer font-semibold text-[14px] leading-[16px] tracking-[0.1px] text-secondary dark:text-white line-clamp-2 group-hover:underline transition-all duration-300 break-words"
-                    >
-                        {entry.title}
+                    <h3 className="font-semibold text-[14px] leading-[16px] tracking-[0.1px] text-secondary dark:text-white line-clamp-2 group-hover:underline transition-all duration-300 break-words">
+                        <EntryLink
+                            entryId={entry.id}
+                            catalogId={entry.catalog_id}
+                            onTop={type === 'ai-recommendation'}
+                            className="cursor-pointer"
+                        >
+                            <Highlight html={search?.highlights?.title} text={entry.title} />
+                        </EntryLink>
                     </h3>
                     <p
                         className="font-light text-[10px] leading-[18px] tracking-[0.1px] text-[#333] dark:text-white overflow-hidden text-ellipsis whitespace-nowrap cursor-pointer"
-                        onClick={() => handleParamClick('author', entry.authors[0]?.name + ' ' + entry.authors[0]?.surname)}
+                        onClick={handleAuthorClick}
                     >
                         {entry.authors.length > 0
                             ? `${entry.authors[0]?.name} ${entry.authors[0]?.surname}`
                             : <span className="text-gray-500">{t('entry.detail.noAuthor')}</span>
                         }
                     </p>
+                    {search?.highlights?.summary && (
+                        <Highlight
+                            as="p"
+                            html={search.highlights.summary}
+                            text=""
+                            className="text-[10px] leading-[13px] text-gray-600 dark:text-gray-300 line-clamp-3 break-words"
+                        />
+                    )}
+                    {matchedBadges.length > 0 && (
+                        <div
+                            className="flex flex-wrap gap-[3px] pt-[2px]"
+                            aria-label={`${t('search.matchedIn')}: ${matchedBadges.map((f) => t(`search.matched.${f}`)).join(', ')}`}
+                            title={t('search.matchedIn')}
+                        >
+                            {matchedBadges.map((field) => (
+                                <span
+                                    key={field}
+                                    className={`px-[4px] py-[1px] text-[8px] leading-[11px] rounded-[3px] ${field === 'semantic'
+                                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
+                                        : 'bg-lightGray text-darkGray dark:bg-darkGray dark:text-zinc-300'}`}
+                                >
+                                    {t(`search.matched.${field}`)}
+                                </span>
+                            ))}
+                        </div>
+                    )}
                 </div>
             </div>
 
